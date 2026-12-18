@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI-Native Test Lab: Race Conditions, Idempotency, Shadow DOM</title>
+<meta name="claude:search" content="Interactive QA automation test lab with a Run All scoreboard. Demos: a mock shop with 3 to 6 second injected latency, aria-busy skeleton polling, a double-click flakiness trap with circuit breaker and a corrupted cart payload; a booking gateway idempotency key replay without authentication; and a closed Shadow DOM finder. Dark and light themes.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f6fa;--fg:#14202e;--card:#fff;--bd:#d9dfe8;--ac:#4f46e5;--ac2:#06b6d4;--ok:#14803c;--bad:#c62828;--mut:#5b6877;--code:#eef1f5;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1218;--fg:#e6ebf2;--card:#161e29;--bd:#2a3544;--ac:#8b85ff;--ac2:#22d3ee;--ok:#4cc27d;--bad:#ff7b7b;--mut:#98a5b5;--code:#0a0e13;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1218;--fg:#e6ebf2;--card:#161e29;--bd:#2a3544;--ac:#8b85ff;--ac2:#22d3ee;--ok:#4cc27d;--bad:#ff7b7b;--mut:#98a5b5;--code:#0a0e13;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:820px;margin:0 auto;padding:16px}
+header{background:linear-gradient(135deg,var(--ac),var(--ac2));color:#fff;border-radius:16px;padding:18px;margin-bottom:14px;position:relative}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.92}
+#theme{position:absolute;right:12px;top:12px;background:#ffffff33;color:#fff;border-color:#ffffff55}
+.score{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.badge{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;text-align:center}
+.badge small{display:block;color:var(--mut)}.badge b{font-size:15px}
+.badge.pass{border-color:var(--ok)}.badge.pass b{color:var(--ok)}.badge.fail{border-color:var(--bad)}.badge.fail b{color:var(--bad)}
+nav{display:flex;gap:6px;margin-bottom:12px;overflow-x:auto}nav button{flex:1;white-space:nowrap}
+button{font:inherit;padding:8px 12px;border:1px solid var(--bd);background:var(--card);color:var(--fg);border-radius:10px;cursor:pointer;transition:transform .1s}
+button:active{transform:scale(.97)}button:disabled{opacity:.45;cursor:not-allowed}
+button.on,button.pri{background:var(--ac);color:#fff;border-color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.bar{height:8px;background:var(--code);border-radius:99px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ac),var(--ac2))}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.chip{padding:2px 10px;border-radius:99px;background:var(--code);border:1px solid var(--bd);font-size:12px}
+.chip.act{background:var(--ac);color:#fff;border-color:var(--ac)}
+.skeleton{height:56px;border-radius:10px;margin:6px 0;background:linear-gradient(90deg,var(--bd),var(--code),var(--bd));background-size:200% 100%;animation:sh 1.1s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skeleton{animation:none}}
+article{border:1px solid var(--bd);border-radius:10px;padding:10px;margin:6px 0}
+pre{background:var(--code);border-radius:10px;padding:10px;margin:8px 0 0;font-size:12px;line-height:1.5;max-height:230px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.ok{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}
+label{display:inline-flex;gap:6px;align-items:center}[hidden]{display:none!important}
+footer{color:var(--mut);font-size:12px;text-align:center;padding:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><button id="theme" aria-label="Toggle theme">Theme</button>
+<h1>AI-Native Test Lab</h1><p>Race conditions, idempotency attacks and closed Shadow DOM, running live in your browser.</p></header>
+
+<div class="score">
+<div class="badge" id="b1"><small>Q1 UI races</small><b>Not run</b></div>
+<div class="badge" id="b2"><small>Q2 Idempotency</small><b>Not run</b></div>
+<div class="badge" id="b3"><small>Q3 Shadow DOM</small><b>Not run</b></div>
+</div>
+<div class="row"><button class="pri" id="all">Run all scenarios</button><span id="allmsg" style="color:var(--mut)"></span></div>
+
+<nav><button class="on" data-t="q1">Q1 UI races</button><button data-t="q2">Q2 Idempotency</button><button data-t="q3">Q3 Shadow DOM</button></nav>
+
+<section id="q1" class="card">
+<b>Mock micro-frontend shop</b>
+<div class="chips" id="chips"><span class="chip" data-s="idle">idle</span><span class="chip" data-s="skeleton">skeleton (aria-busy=true)</span><span class="chip" data-s="ready">ready</span><span class="chip" data-s="trap">trap handled</span><span class="chip" data-s="cart">cart verdict</span></div>
+<div class="bar" aria-hidden="true"><i id="prog"></i></div>
+<div class="row"><button class="pri" id="load">1. Load products</button><button id="trap" disabled>2. Double-click trap</button>
+<label><input type="checkbox" id="validate" checked> App validates payloads</label><button id="upd" disabled>3. Corrupt cart response</button></div>
+<div id="grid" aria-busy="false"></div>
+<div class="row"><b>Cart:</b> qty <span id="qty">1</span>, price <span id="price">$1299.00</span></div>
+<div id="boundary"></div>
+<pre id="log1">Press "Load products" to start.</pre>
+<div class="row"><button data-copy="log1">Copy log</button></div>
+</section>
+
+<section id="q2" class="card" hidden>
+<b>Mock booking gateway</b>
+<div class="row"><label><input type="checkbox" id="vuln"> Vulnerable mode (cache checked before auth)</label><button class="pri" id="run2">Run chain and security pivot</button></div>
+<pre id="log2">Press "Run".</pre>
+<div class="row"><button data-copy="log2">Copy log</button></div>
+</section>
+
+<section id="q3" class="card" hidden>
+<b>Closed shadow root, then open shadow root, then iframe</b>
+<div class="row"><button class="pri" id="find">Find "Authorize Ledger"</button></div>
+<div id="app-host"></div>
+<pre id="log3">Press "Find".</pre>
+<div class="row"><button data-copy="log3">Copy log</button></div>
+</section>
+<footer>Browser simulation of the Playwright and Python suites in /code. Nothing leaves your device.</footer>
+</div>
+
+<script>
+const _roots=new WeakMap(),_orig=Element.prototype.attachShadow;
+Element.prototype.attachShadow=function(i){const r=_orig.call(this,i);_roots.set(this,r);return r};
+const getRoot=el=>_roots.get(el)||el.shadowRoot||null;
+const $=s=>document.querySelector(s);
+const nextFrame=()=>new Promise(r=>requestAnimationFrame(()=>r()));
+const frames=async n=>{for(let i=0;i<n;i++)await nextFrame()};
+const wr=(id,m)=>{const e=$(id);e.textContent+=(e.dataset.s?"\n":"")+m;e.dataset.s=1;e.scrollTop=e.scrollHeight};
+const clr=(id,m)=>{const e=$(id);e.textContent=m;e.dataset.s=1};
+const badge=(n,ok,txt)=>{const b=$("#b"+n);b.className="badge "+(ok?"pass":"fail");b.querySelector("b").textContent=txt};
+const chip=s=>document.querySelectorAll(".chip").forEach(c=>c.classList.toggle("act",c.dataset.s===s));
+const show=t=>{document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x.dataset.t===t));["q1","q2","q3"].forEach(x=>$("#"+x).hidden=x!==t)};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.t));
+document.querySelectorAll("[data-copy]").forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText($("#"+b.dataset.copy).textContent);b.textContent="Copied"}catch(_){b.textContent="Copy blocked"}setTimeout(()=>b.textContent="Copy log",1500)});
+try{const t=localStorage.getItem("theme");if(t)document.documentElement.dataset.theme=t}catch(_){}
+$("#theme").onclick=()=>{const d=document.documentElement,dark=getComputedStyle(d).colorScheme==="dark"||d.dataset.theme==="dark";
+  d.dataset.theme=dark?"light":"dark";try{localStorage.setItem("theme",d.dataset.theme)}catch(_){}};
+
+/* ---------- Q1 ---------- */
+const grid=$("#grid"),L1=m=>wr("#log1",m);
+const products=[{n:"Denim Jacket",p:"$1299.00"},{n:"Linen Shirt",p:"$799.00"}];
+let cartCount=0,tReady=0;
+function render(){grid.replaceChildren();products.forEach(p=>{const a=document.createElement("article");a.innerHTML="<b>"+p.n+"</b> "+p.p+"<br>";
+  ["S","M","L"].forEach(s=>{const b=document.createElement("button");b.dataset.testid="size-btn";b.textContent=s;
+    b.onclick=()=>{cartCount=1;L1("   size "+s+" clicked, cart idempotent qty="+cartCount)};a.appendChild(b)});grid.appendChild(a)})}
+async function loadProducts(){
+  clr("#log1","");["#trap","#upd","#load"].forEach(s=>$(s).disabled=true);$("#boundary").innerHTML="";
+  const delay=3000+Math.random()*3000,seq=[];
+  const mo=new MutationObserver(()=>{const st=grid.getAttribute("aria-busy")==="true"&&grid.querySelector(".skeleton")?"skeleton":grid.getAttribute("aria-busy")==="false"?"ready":"other";if(seq[seq.length-1]!==st)seq.push(st)});
+  mo.observe(grid,{attributes:true,childList:true});
+  grid.setAttribute("aria-busy","true");grid.innerHTML='<div class="skeleton"></div><div class="skeleton"></div>';chip("skeleton");
+  L1("route intercepted: injecting "+Math.round(delay)+" ms delay, aria-busy=true");
+  const t0=performance.now();
+  setTimeout(()=>{render();grid.setAttribute("aria-busy","false");tReady=performance.now();setTimeout(render,60)},delay);
+  while(!(seq.includes("skeleton")&&seq.includes("ready"))){$("#prog").style.width=Math.min(100,(performance.now()-t0)/delay*100)+"%";await nextFrame()}
+  $("#prog").style.width="100%";mo.disconnect();chip("ready");
+  L1("state poll satisfied: "+seq.join(" -> ")+" after "+Math.round(performance.now()-t0)+" ms");
+  $("#trap").disabled=false;$("#load").disabled=false}
+class Breaker{constructor(m=3){this.max=m;this.f=0;this.state="CLOSED"}
+  async call(fn){for(;;){if(this.state==="OPEN")throw new Error("circuit OPEN");
+    try{const r=await fn();this.f=0;return r}catch(e){this.f++;L1("[breaker] failure "+this.f+"/"+this.max+": "+e.message);
+      if(this.f>=this.max){this.state="OPEN";throw e}await frames(2**this.f)}}}}
+async function runTrap(){
+  $("#trap").disabled=true;const held=grid.querySelector("[data-testid=size-btn]"),br=new Breaker();let first=true;
+  while(performance.now()-tReady<70)await nextFrame();
+  L1("double-click fired "+Math.round(performance.now()-tReady)+" ms after skeleton removal");
+  await br.call(async()=>{const b=first?held:grid.querySelector("[data-testid=size-btn]");first=false;
+    if(!b.isConnected)throw new Error("StaleElementReference: node detached by re-hydration");b.click();b.click()});
+  L1("recovered, breaker="+br.state+", cart qty="+cartCount+(cartCount===1?" (PASS idempotent)":" (FAIL)"));
+  chip("trap");$("#upd").disabled=false;return cartCount===1}
+function runCorrupt(){
+  const body={quantity:2.5,price:"NaN-USD"};L1("proxy injected corrupted response: "+JSON.stringify(body));
+  const bad=!(Number.isInteger(body.quantity)&&/^\$\d+\.\d{2}$/.test(body.price));$("#boundary").innerHTML="";
+  chip("cart");
+  if(bad&&$("#validate").checked){console.error("[CartBoundary] Invalid cart payload");
+    $("#boundary").innerHTML='<div role="alert" data-testid="error-boundary" class="ok">Cart temporarily unavailable</div>';
+    L1("error boundary mounted, qty stays "+$("#qty").textContent+"\nVERDICT: SECURE ERROR-BOUNDARY FALLBACK");return true}
+  $("#qty").textContent=body.quantity;$("#price").textContent=body.price;
+  L1("corrupt values rendered with no boundary or telemetry\nVERDICT: HIGH-RISK SILENT FAILURE");return false}
+$("#load").onclick=loadProducts;
+$("#trap").onclick=async()=>{await runTrap()};
+$("#upd").onclick=()=>{const v=runCorrupt();badge(1,v,v?"Secure fallback":"Silent failure")};
+async function fullQ1(){await loadProducts();const t=await runTrap();const c=runCorrupt();badge(1,t&&c,t&&c?"Passed":c?"Trap failed":"Silent failure")}
+
+/* ---------- Q2 ---------- */
+const hex=async s=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+function gateway(vuln){const tokens=new Set(),books={},idem={};let n=1;
+  return{auth(){const t=crypto.randomUUID();tokens.add(t);return t},
+  post(tok,b){if(!tokens.has(tok))return[401];const id=n++;books[id]=b;return[201,{bookingid:id}]},
+  async put(id,tok,body,key){const bh=await hex(body);
+    const replay=()=>{if(key&&idem[key])return idem[key].bh!==bh?[422]:[idem[key].code]};
+    if(vuln){const r=replay();if(r)return r}
+    if(!tokens.has(tok))return[401];const r=replay();if(r)return r;
+    books[id]=JSON.parse(body);if(key)idem[key]={bh,code:200};return[200]}}}
+async function runQ2(){
+  clr("#log2","");const L=m=>wr("#log2",m),vuln=$("#vuln").checked,g=gateway(vuln),tok=g.auth();
+  const[,c]=g.post(tok,{firstname:"Asha"});L("[1] POST /booking -> 201, id="+c.bookingid);
+  const body=JSON.stringify({firstname:"Asha",totalprice:250}),key=await hex(body+Date.now());
+  const r1=await g.put(c.bookingid,tok,body,key),t=performance.now();
+  L("[2] authed PUT -> "+r1[0]+"  X-Idempotency-Key=SHA256(body+ts)="+key.slice(0,16)+"...");
+  const r2=await g.put(c.bookingid,null,body,key);
+  L("[3] unauthenticated replay -> "+r2[0]+" (gap "+Math.round(performance.now()-t)+" ms, limit 500)");
+  const ok=r2[0]===401||r2[0]===403;
+  L(ok?"PASS: auth enforced before idempotency replay":"FAIL: HIGH-RISK SECURITY VULNERABILITY: unauthenticated PUT returned 200 via idempotency cache");
+  badge(2,ok,ok?"401 enforced":"Vulnerability found");return ok}
+$("#run2").onclick=runQ2;
+
+/* ---------- Q3 ---------- */
+const mountApp=()=>{const host=$("#app-host");host.replaceChildren();
+  const app=document.createElement("main-application");host.appendChild(app);
+  const closed=app.attachShadow({mode:"closed"}),gw=document.createElement("payment-gateway");closed.appendChild(gw);
+  const open=gw.attachShadow({mode:"open"}),f=document.createElement("iframe");f.style.cssText="border:0;height:60px;width:100%";
+  f.srcdoc='<button data-qa="'+crypto.randomUUID()+'">Authorize Ledger</button>';open.appendChild(f);return f};
+function search(root,d=0){if(d>25)return null;
+  for(const el of root.querySelectorAll("*")){
+    if(el.tagName==="BUTTON"&&el.textContent.trim()==="Authorize Ledger")return el;
+    const sr=getRoot(el);if(sr){const h=search(sr,d+1);if(h)return h}
+    if(el.tagName==="IFRAME"){try{const doc=el.contentDocument;if(doc){const h=search(doc,d+1);if(h)return h}}catch(_){}}}
+  return null}
+async function runQ3(){clr("#log3","");const f=mountApp();await new Promise(r=>f.addEventListener("load",r,{once:true}));
+  wr("#log3","host.shadowRoot (closed) = "+document.querySelector("main-application").shadowRoot);
+  const hit=search(document);
+  wr("#log3",hit?'FOUND "'+hit.textContent+'", data-qa uuid '+hit.dataset.qa.slice(0,8)+"... (changes every run)":"NOT FOUND");
+  if(hit){hit.style.outline="3px solid #4f46e5";hit.click();wr("#log3","clicked via walked path")}
+  badge(3,!!hit,hit?"Element found":"Not found");return !!hit}
+$("#find").onclick=runQ3;
+
+$("#all").onclick=async()=>{const b=$("#all");b.disabled=true;$("#allmsg").textContent="Running Q2...";
+  const r2=await runQ2();$("#allmsg").textContent="Running Q3...";const r3=await runQ3();
+  $("#allmsg").textContent="Running Q1 (3 to 6 s latency)...";await fullQ1();
+  const ok=r2&&r3&&$("#b1").classList.contains("pass");$("#allmsg").textContent=ok?"All scenarios passed":"Done, see scoreboard";b.disabled=false};
+</script>
+</body>
+</html>

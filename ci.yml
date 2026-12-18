@@ -1,0 +1,22 @@
+name: ci
+on: [push, pull_request]
+jobs:
+  q2-idempotency:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: cd code/Q2 && python q2_idempotency_test.py
+  q1-ui-races:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt && playwright install --with-deps chromium
+      - run: |
+          cd code/Q1
+          python mock_shop_server.py &
+          sleep 2
+          python q1_ui_race.py
